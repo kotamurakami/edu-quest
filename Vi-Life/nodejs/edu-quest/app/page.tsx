@@ -36,6 +36,10 @@ export default function Home() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [tasksLoading, setTasksLoading] = useState(false);
 
+  // ▼ 追加：新規クエスト入力用の状態
+  const [newTitle, setNewTitle] = useState("");
+  const [newPoints, setNewPoints] = useState(10);
+
   // 1. 現在のログイン状態をチェック＆変化を監視
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => {
@@ -67,7 +71,6 @@ export default function Home() {
       if (error) {
         console.error("データ取得エラー:", error.message);
       } else if (data && data.length === 0) {
-        // 新規ユーザー初回ログイン時：自動で初期クエスト4つを作成する
         const starterTasks = [
           { title: "漢字ドリルを1ページやる", points: 20, done: false, user_id: user.id },
           { title: "計算プリントを終わらせる", points: 30, done: false, user_id: user.id },
@@ -114,11 +117,50 @@ export default function Home() {
   // ログアウト
   const handleLogout = async () => {
     await supabase.auth.signOut();
-    setPassword(""); // ← この1行を追加（パスワードを消す）
+    setPassword("");
     setAuthMessage("");
   };
 
-  // タスク達成の切り替え
+  // ▼ 追加：新しいクエストを作成する（Create）
+  const handleAddTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTitle.trim() || !user) return;
+
+    const { data, error } = await supabase
+      .from("tasks")
+      .insert({
+        title: newTitle.trim(),
+        points: Number(newPoints) || 10,
+        done: false,
+        user_id: user.id,
+      })
+      .select()
+      .single();
+
+    if (error) {
+      console.error("追加エラー:", error.message);
+      return;
+    }
+
+    if (data) {
+      setTasks((prev) => [...prev, data]);
+      setNewTitle("");
+      setNewPoints(10);
+    }
+  };
+
+  // ▼ 追加：クエストを削除する（Delete）
+  const handleDeleteTask = async (id: number) => {
+    // 画面から先に消してサクサク動かす
+    setTasks((prev) => prev.filter((t) => t.id !== id));
+
+    const { error } = await supabase.from("tasks").delete().eq("id", id);
+    if (error) {
+      console.error("削除エラー:", error.message);
+    }
+  };
+
+  // タスク達成の切り替え（Update）
   const handleToggleTask = async (task: Task) => {
     const nextDone = !task.done;
     setTasks((prev) =>
@@ -132,7 +174,7 @@ export default function Home() {
     if (error) console.error("更新エラー:", error.message);
   };
 
-  // 全リセット（RLSにより自分のタスクだけがリセットされる）
+  // 全リセット
   const handleReset = async () => {
     setTasks((prev) => prev.map((t) => ({ ...t, done: false })));
     const { error } = await supabase
@@ -171,12 +213,13 @@ export default function Home() {
             </p>
           </div>
 
-          <form onSubmit={handleAuth} className="space-y-4">
+          <form onSubmit={handleAuth} autoComplete="off" className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">メールアドレス</label>
               <input
                 type="email"
                 required
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400"
@@ -189,6 +232,7 @@ export default function Home() {
                 type="password"
                 required
                 minLength={6}
+                autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400"
@@ -266,6 +310,35 @@ export default function Home() {
           </p>
         </div>
 
+        {/* ▼ 追加：新規クエスト追加フォーム */}
+        <form
+          onSubmit={handleAddTask}
+          className="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex gap-2 items-center"
+        >
+          <input
+            type="text"
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            placeholder="新しいクエスト（例：ピアノ15分）"
+            className="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+          />
+          <input
+            type="number"
+            min={1}
+            max={500}
+            value={newPoints}
+            onChange={(e) => setNewPoints(Number(e.target.value))}
+            className="w-16 px-2 py-2 border border-slate-300 rounded-lg text-sm text-slate-800 text-center focus:outline-none focus:ring-2 focus:ring-indigo-400"
+            title="ポイント"
+          />
+          <button
+            type="submit"
+            className="bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-4 py-2 rounded-lg whitespace-nowrap transition-colors"
+          >
+            追加
+          </button>
+        </form>
+
         {/* タスク一覧 */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
           <div className="flex justify-between items-center mb-4">
@@ -280,21 +353,27 @@ export default function Home() {
 
           {tasksLoading ? (
             <p className="text-center text-sm text-slate-400 py-6">読み込み中...</p>
+          ) : tasks.length === 0 ? (
+            <p className="text-center text-sm text-slate-400 py-6">
+              クエストがありません。上のフォームから追加してみましょう！
+            </p>
           ) : (
             <div className="space-y-3">
               {tasks.map((task) => (
-                <button
+                <div
                   key={task.id}
-                  onClick={() => handleToggleTask(task)}
-                  className={`w-full flex items-center justify-between p-4 rounded-xl border text-left transition-all ${
+                  className={`flex items-center justify-between p-3 rounded-xl border transition-all ${
                     task.done
                       ? "bg-emerald-50 border-emerald-200 text-emerald-800"
                       : "bg-white border-slate-200 hover:border-indigo-300 text-slate-700"
                   }`}
                 >
-                  <div className="flex items-center gap-3">
+                  <button
+                    onClick={() => handleToggleTask(task)}
+                    className="flex-1 flex items-center gap-3 text-left min-w-0"
+                  >
                     <span
-                      className={`w-6 h-6 flex items-center justify-center rounded-full border text-xs font-bold ${
+                      className={`w-6 h-6 shrink-0 flex items-center justify-center rounded-full border text-xs font-bold ${
                         task.done
                           ? "bg-emerald-500 border-emerald-500 text-white"
                           : "border-slate-300"
@@ -302,14 +381,24 @@ export default function Home() {
                     >
                       {task.done ? "✓" : ""}
                     </span>
-                    <span className={task.done ? "line-through opacity-75" : "font-medium"}>
+                    <span className={`truncate ${task.done ? "line-through opacity-75" : "font-medium"}`}>
                       {task.title}
                     </span>
+                  </button>
+
+                  <div className="flex items-center gap-2 ml-2 shrink-0">
+                    <span className="text-sm font-bold text-indigo-600 whitespace-nowrap">
+                      +{task.points} pt
+                    </span>
+                    <button
+                      onClick={() => handleDeleteTask(task.id)}
+                      className="text-slate-300 hover:text-rose-500 text-sm px-1.5 py-0.5 rounded transition-colors"
+                      title="削除"
+                    >
+                      ✕
+                    </button>
                   </div>
-                  <span className="text-sm font-bold text-indigo-600 whitespace-nowrap ml-2">
-                    +{task.points} pt
-                  </span>
-                </button>
+                </div>
               ))}
             </div>
           )}
