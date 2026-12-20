@@ -114,6 +114,8 @@ export default function Home() {
   // ログアウト
   const handleLogout = async () => {
     await supabase.auth.signOut();
+    setPassword(""); // ← この1行を追加（パスワードを消す）
+    setAuthMessage("");
   };
 
   // タスク達成の切り替え
